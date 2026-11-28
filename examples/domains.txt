@@ -1,0 +1,5 @@
+# One domain per line. Blank lines and # comments are ignored.
+client-one.example
+client-two.example
+client-three.example
+client-one.example
