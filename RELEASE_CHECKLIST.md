@@ -11,8 +11,8 @@
 | Mutation testing | PASS with caveat | 1/2 mutants killed; see TEST_REPORT.md |
 | Clean install from built wheel | PASS | fresh venv, bundled reports parsed |
 | Documentation set complete | PASS | audit, security, test, validation, README, CHANGELOG, CONTRIBUTING, SECURITY |
-| CI green on release commit | PENDING | fill after push/watch |
-| Tag and Release v0.1.1 with artifacts/checksums | PENDING | fill after publishing |
-| Clean install from published artifact | PENDING | fill after publishing |
+| CI green on release commit | PASS | run `46214593314`, all 5 matrix jobs success on `cf907c384328ed113096bdaec4b2bb0798a47563` |
+| Tag and Release v0.1.1 with artifacts/checksums | PASS | https://github.com/kitkit60/dnsmail-audit/releases/tag/v0.1.1 (wheel, sdist, SHA256SUMS) |
+| Clean install from published artifact | PASS | fresh venv, downloaded wheel parsed all 3 bundled reports; checksums verified |
 
-Status: **public beta ready** pending release gates; no unresolved critical/high security issue.
+Status: **PRODUCTION READY** — all functional, security, packaging, CI and published-artifact gates pass. One residual low-risk item (no DNSSEC validation; multiple DMARC records not flagged) is documented, not silently waived.
