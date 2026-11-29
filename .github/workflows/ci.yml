@@ -5,33 +5,50 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        include:
+          - python-version: "3.9"
+            os: ubuntu-24.04
+          - python-version: "3.10"
+            os: ubuntu-latest
+          - python-version: "3.11"
+            os: ubuntu-latest
+          - python-version: "3.12"
+            os: ubuntu-latest
+          - python-version: "3.13"
+            os: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Unit and CLI tests
+      - name: Install project, test and audit dependencies
+        run: python -m pip install '.[dev]' build pip-audit
+      - name: Lint
+        run: python -m ruff check .
+      - name: Unit, CLI and adversarial tests
         run: python -m unittest discover -v
-      - name: Install package
-        run: python -m pip install .
-      - name: Parse bundled DMARC reports
+      - name: Dependency vulnerability scan
+        run: python -m pip_audit -r requirements-audit.txt
+      - name: Build distributions
+        run: python -m build
+      - name: Install from built wheel and verify CLI
         run: |
+          python -m pip install --force-reinstall --no-deps dist/*.whl
+          dnsmail-audit --version
           dnsmail-audit parse-reports examples/reports --format json > /tmp/reports.json
           python -c "import json; d=json.load(open('/tmp/reports.json')); assert d['reports_parsed'] == 3"
-      - name: DNS smoke test (bounded, result may be RED or inconclusive)
-        run: |
           set +e
           dnsmail-audit check examples/ci-domains.txt --format json --timeout 1 > /tmp/check.json
           code=$?
           set -e
-          if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then
-            echo "unexpected exit code $code"; exit 1
-          fi
+          if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then echo "unexpected exit code $code"; exit 1; fi
           python -c "import json; d=json.load(open('/tmp/check.json')); assert d['domains_checked'] == 1"

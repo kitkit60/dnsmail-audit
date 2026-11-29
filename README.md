@@ -70,10 +70,10 @@ dnsmail-audit: 3 report(s), 2 domain(s), 0 unreadable
 
 DOMAIN                       GRADE    MESSAGES   DMARC OK  SPF OK    POLICIES
 client-one.example           YELLOW   300        80.0%     240       reject
-client-two.example           YELLOW   100        80.0%     100       quarantine
+client-two.example           GREEN    100        100.0%    100       quarantine
 ```
 
-XML parsing rejects DOCTYPE/ENTITY declarations, caps individual reports at 10 MB and ZIP archives at 20 members. Bad files are listed under `unreadable` rather than crashing the batch. All committed fixtures use `example` domains and documentation IP ranges (`192.0.2.0/24`, `198.51.100.0/24`).
+XML parsing rejects DOCTYPE/ENTITY declarations, caps individual reports at 10 MB, caps decompressed ZIP members at 10 MB and archives at 20 members. Bad files are listed under `unreadable` rather than crashing the batch. All committed fixtures use `example` domains and documentation IP ranges (`192.0.2.0/24`, `198.51.100.0/24`).
 
 ## For agencies
 
@@ -90,10 +90,18 @@ Run the CLI across a client list for free. Automated weekly monitoring, white-la
 ## Tests
 
 ```bash
-python3 -m unittest discover -v   # 26 tests: SPF 11/10 limit, recursion, MX counting,
-                                  # DKIM discovery, grading, gz/zip XML, doctype safety,
-                                  # concurrent batches, CLI exit codes, HTML escaping
+python3 -m pip install -e '.[dev]'
+python3 -m unittest discover -v   # 39 tests: SPF limits, alignment semantics, DKIM discovery,
+                                  # grading, gz/zip XML, doctype safety, CLI, adversarial cases
+python3 -m ruff check .
 ```
+
+DNS remediation advice is informational: changing live SPF/DKIM/DMARC records can disrupt mail delivery. Stage policy changes (`p=none` → `quarantine` → `reject`) and verify alignment first.
+
+## Project documentation
+
+- [Engineering audit](ENGINEERING_AUDIT.md), [Security audit](SECURITY_AUDIT.md), [Test report](TEST_REPORT.md), [Real-world validation](REAL_WORLD_VALIDATION.md)
+- [Changelog](CHANGELOG.md), [Release checklist](RELEASE_CHECKLIST.md), [Contributing](CONTRIBUTING.md), [Security policy](SECURITY.md)
 
 ## License
 

@@ -11,9 +11,9 @@ from __future__ import annotations
 import argparse
 import gzip
 import html
-import io
 import ipaddress
 import json
+import math
 import os
 import re
 import secrets
@@ -26,9 +26,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 EXIT_OK = 0
 EXIT_RED = 1
 EXIT_ERROR = 2
@@ -288,14 +288,17 @@ QUALIFIER_RESULT = {"+": "pass", "-": "fail", "~": "softfail", "?": "neutral"}
 
 
 def evaluate_spf(domain: str, resolver, state: Optional[SpfState] = None,
-                 ip: str = "192.0.2.1", depth: int = 0) -> str:
+                 ip: str = "192.0.2.1", depth: int = 0,
+                 path: Optional[Set[str]] = None) -> str:
     state = state or SpfState()
     name = domain.lower().rstrip(".")
-    if name in state.visited or depth > MAX_SPF_DEPTH:
+    current_path = set() if path is None else set(path)
+    if name in current_path or depth > MAX_SPF_DEPTH:
         state.permerror = True
         state.detail.append("SPF recursion loop/depth limit at %s" % name)
         return "permerror"
     state.visited.add(name)
+    current_path.add(name)
 
     try:
         records = [record for record in resolver.txt(name)
@@ -335,7 +338,7 @@ def evaluate_spf(domain: str, resolver, state: Optional[SpfState] = None,
             target = _expand(token.split(":", 1)[1], name, ip)
             if not state.spend(1, "include:%s" % target):
                 return "permerror"
-            nested = evaluate_spf(target, resolver, state, ip, depth + 1)
+            nested = evaluate_spf(target, resolver, state, ip, depth + 1, current_path)
             if nested == "permerror":
                 state.permerror = True
                 return "permerror"
@@ -390,7 +393,7 @@ def evaluate_spf(domain: str, resolver, state: Optional[SpfState] = None,
     if redirect:
         if not state.spend(1, "redirect=%s" % redirect):
             return "permerror"
-        return evaluate_spf(redirect, resolver, state, ip, depth + 1)
+        return evaluate_spf(redirect, resolver, state, ip, depth + 1, current_path)
     return "neutral"
 
 
@@ -434,7 +437,8 @@ def dkim_result(domain: str, resolver, selectors: Sequence[str] = COMMON_SELECTO
         except DnsUnavailable:
             unavailable = True
             continue
-        if any("v=dkim1" in record.lower() or "k=rsa" in record.lower() or "p=" in record.lower()
+        if any("v=dkim1" in record.lower() or
+               ("k=rsa" in record.lower() and "p=" in record.lower())
                for record in records):
             found.append(selector)
     if found:
@@ -625,8 +629,12 @@ def report_documents(path: str) -> List[Tuple[str, bytes]]:
                     for info in members:
                         if info.file_size > MAX_REPORT_BYTES:
                             raise AuditError("ZIP member too large in %s" % item)
-                        documents.append(("%s!%s" % (item, info.filename),
-                                          archive.read(info)))
+                        with archive.open(info) as member:
+                            payload = member.read(MAX_REPORT_BYTES + 1)
+                        if len(payload) > MAX_REPORT_BYTES:
+                            raise AuditError("ZIP member expands beyond %d bytes in %s" % (
+                                MAX_REPORT_BYTES, item))
+                        documents.append(("%s!%s" % (item, info.filename), payload))
             else:
                 documents.append((str(item), item.read_bytes()[:MAX_REPORT_BYTES + 1]))
         except (OSError, zipfile.BadZipFile, EOFError) as exc:
@@ -672,9 +680,11 @@ def parse_aggregate(data: bytes, source: str) -> dict:
             # DMARC alignment is reported through the dkim/spf results in
             # policy_evaluated; a separate dmarc element is not always present.
             explicit = _first_text(evaluation[0], "dmarc").lower()
-            aligned = explicit == "pass" or (
+            # DMARC passes when at least one of SPF/DKIM is aligned and pass.
+            # An explicit <dmarc> result, when present, is authoritative.
+            aligned = (explicit == "pass") if explicit else (
                 _first_text(evaluation[0], "dkim").lower() == "pass"
-                and _first_text(evaluation[0], "spf").lower() == "pass")
+                or _first_text(evaluation[0], "spf").lower() == "pass")
             if aligned:
                 summary["dmarc_pass"] += count
             else:
@@ -827,6 +837,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.command == "check":
+            if not math.isfinite(args.timeout) or args.timeout <= 0:
+                raise AuditError("--timeout must be a finite positive number")
+            if args.workers < 1:
+                raise AuditError("--workers must be at least 1")
             selectors = args.selectors or list(COMMON_SELECTORS)
             resolver = DNSResolver(args.resolver or DEFAULT_RESOLVERS, args.timeout)
             report = check_domains(args.domains_file, resolver, selectors, args.workers)
